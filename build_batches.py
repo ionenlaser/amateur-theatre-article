@@ -7,9 +7,7 @@ Folders with ingest files (<base>.ingest.json, the wikibase-ingest format):
     keeps what was already uploaded, so a rerun only adds new batches),
   - runs `wikibase-ingest check`, `preflight --write` and `next --urls`, which write
     batches/direct_NNN.qs and batches/curator_NNN.qs (with review sheets) and their
-    .qs.url files,
-  - collects every <base>.extra.qs (aliases, ranks, corrections) into
-    000_all.extra.qs(.url), to be run before the batches.
+    .qs.url files. Aliases, ranks and corrections are claims in the ingest files.
 
 Older folders with hand-written batches (<base>.qs, .award-items.qs, .pending.qs):
 rewrites the "## Batches" section of each <base>.qs-report.md and rebuilds
@@ -17,8 +15,9 @@ rewrites the "## Batches" section of each <base>.qs-report.md and rebuilds
 
 Both: rebuilds 000_all.qs-report.md from the group reports.
 
-The wikibase-ingest command is taken from $WIKIBASE_INGEST, the PATH, or the
-wikibase-ingest skill under ~/.claude/skills.
+The wikibase-ingest command is taken from $WIKIBASE_INGEST, the PATH (run this
+script with `uv run build_batches.py`: the project depends on wikibase-ingest), or
+the wikibase-ingest skill under ~/.claude/skills (a warning says which version).
 
 Usage:
     python3 build_batches.py [PATH ...]   # PATH: folders or files in them (default: articles)
@@ -36,7 +35,7 @@ import urllib.parse
 from pathlib import Path
 
 QS_BASE_URL = "https://qs-dev.toolforge.org/batch/new?v1="
-QS_SUFFIXES = (".award-items.qs", ".pending.qs", ".extra.qs", ".qs")
+QS_SUFFIXES = (".award-items.qs", ".pending.qs", ".qs")
 MERGED = "000_all.ingest.json"
 KEEP = {"000_all.tasks.md", MERGED, "000_all.ingest.state.json"}
 
@@ -137,7 +136,14 @@ def find_cli():
     skills = Path.home() / ".claude" / "skills"
     found = sorted(skills.glob("**/wikibase-ingest/scripts/wikibase-ingest"))
     if found:
-        return ["sh", str(found[-1])]
+        cli = ["sh", str(found[-1])]
+        version = subprocess.run([*cli, "--version"], capture_output=True, text=True, check=False).stdout.strip()
+        print(
+            f"warning: using the wikibase-ingest skill copy {found[-1]} ({version or 'unknown version'}); "
+            "run `uv run build_batches.py` for the project's own version",
+            file=sys.stderr,
+        )
+        return cli
     sys.exit(
         "wikibase-ingest not found: install the wikibase-ingest skill, or set "
         "WIKIBASE_INGEST to its scripts/wikibase-ingest"
@@ -146,7 +152,7 @@ def find_cli():
 
 def run_cli(cli, *args):
     """Run a wikibase-ingest command, echo its output, return its exit code."""
-    result = subprocess.run([*cli, *map(str, args)], capture_output=True, text=True)
+    result = subprocess.run([*cli, *map(str, args)], capture_output=True, text=True, check=False)
     for line in (result.stdout + result.stderr).splitlines():
         print(f"    {line}")
     return result.returncode
@@ -192,14 +198,13 @@ def rebuild_batches(folder, cli=None):
     main = group_files(folder, ".qs")
     awards = group_files(folder, ".award-items.qs")
     pending = group_files(folder, ".pending.qs")
-    extra = group_files(folder, ".extra.qs")
     reports = sorted(
         p for p in folder.glob("*.qs-report.md") if not p.name.startswith("000_")
     )
     has_ingest = any(
         not p.name.startswith("000_") for p in folder.glob("*.ingest.json")
     )
-    if not (main or awards or pending or extra or reports or has_ingest):
+    if not (main or awards or pending or reports or has_ingest):
         return
     out = [
         (
@@ -207,12 +212,6 @@ def rebuild_batches(folder, cli=None):
             f"from {len(reports)} group reports.\n\n## Batches"
         )
     ]
-    if extra:
-        n, url = write_batch(folder, "000_all.extra.qs", extra)
-        out.append(
-            f"- Run first: `000_all.extra.qs` (aliases, ranks, corrections), {n} commands "
-            f"from {len(extra)} groups; open `000_all.extra.qs.url`"
-        )
     if has_ingest:
         out += build_ingest(folder, cli or find_cli())
     if main:

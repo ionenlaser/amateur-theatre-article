@@ -5,5 +5,13 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
-    "ruff>=0.17.1",
+    "wikibase-ingest",
+]
+
+[tool.uv.sources]
+wikibase-ingest = { path = "../wikibase-ingest/pipeline", editable = true }
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.7",
 ]

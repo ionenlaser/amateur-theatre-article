@@ -10,9 +10,11 @@ snapshot from the last six months instead of taking a new one:
 The ingest files next to each article (<base>.ingest.json, read by wikibase-ingest)
 get the same snapshots: every source with a P854 reference URL and no P1065 gets a
 P1065 archive URL and a P2960 archive date snak, so every claim citing it carries them.
+Sources whose P854 is itself an archive snapshot (a page read in the Wayback Machine)
+are left alone: give them the original URL as P854 and the snapshot as P1065.
 Older QuickStatements files (<base>.qs, <base>.award-items.qs, <base>.pending.qs)
 are handled too: every reference block with an S854 reference URL and no S1065
-gets an S1065 archive URL and an S2960 archive date. <base>.extra.qs has no references.
+gets an S1065 archive URL and an S2960 archive date.
 
 Run build_batches.py afterwards to write the batch URLs and the 000_all.* files.
 
@@ -83,6 +85,15 @@ REUSE_WITHIN = "183d"  # Save Page Now reuses snapshots up to six months old
 
 def utcnow():
     return datetime.now(UTC).replace(tzinfo=None)  # Wayback timestamps are naive UTC
+
+
+ARCHIVE_DOMAINS = ("web.archive.org", "archive.org", "archive.today", "archive.ph", "archive.is")
+
+
+def is_archive(url):
+    """A snapshot already: archiving it again would archive the archive."""
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return any(host == d or host.endswith("." + d) for d in ARCHIVE_DOMAINS)
 
 
 def is_wikimedia(url):
@@ -281,7 +292,7 @@ def process_qs(path, cache, dry_run):
 
     def archive_block(block):
         link = QS_URL_RE.search(block)
-        if not link or "\tS1065\t" in block or is_wikimedia(link.group(1)):
+        if not link or "\tS1065\t" in block or is_wikimedia(link.group(1)) or is_archive(link.group(1)):
             return block
         url = link.group(1)
         if dry_run:
@@ -324,6 +335,9 @@ def process_ingest(path, cache, dry_run):
             None,
         )
         if not url or "P1065" in props or is_wikimedia(url):
+            continue
+        if is_archive(url):
+            print(f"  {url} is an archive snapshot: set P854 to the original URL and P1065 to the snapshot")
             continue
         if dry_run:
             print(f"  would archive {url}")

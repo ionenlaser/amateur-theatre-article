@@ -36,12 +36,18 @@ Otherwise skip it.
 
 ## Ids
 
+`<key>` = `<base>` in ASCII: ä → ae, ö → oe, ü → ue, ß → ss, other accents
+dropped, then every character other than letters, digits and `_ . : -` removed
+(`Plattdütsche_Bühn’_Tangstedt` → `Plattduetsche_Buehn_Tangstedt`). The ingest
+format accepts nothing else in ids, and only `check` reports it. File and folder
+names (`<base>.ingest.json`, `sources/<base>/`) keep `<base>`.
+
 | What | Id |
 |---|---|
-| ingest file `id` | `<base>` |
-| the group | `_:<base>`, `status: match`, `qid` = the input QID, `kind: theatre group` |
-| a source | `src:<base>:<ledger id>` (`src:Kellertheater_Hamburg:chronik`) |
-| a claim | `<base>:<PID>:<value slug>` (`Kellertheater_Hamburg:P571:1951`, `…:P2124:2019`, `…:P166:kulturpreis-achim-2018`) |
+| ingest file `id` | `<key>` |
+| the group | `_:<key>`, `status: match`, `qid` = the input QID, `kind: theatre group` |
+| a source | `src:<key>:<ledger id>` (`src:Kellertheater_Hamburg:chronik`) |
+| a claim | `<key>:<PID>:<value slug>` (`Kellertheater_Hamburg:P571:1951`, `…:P2124:2019`, `…:P166:kulturpreis-achim-2018`) |
 | an award to create | `_:award:<slug of its German label>`, see `award-items.md` |
 
 Ids must be stable: a rerun of the same group gives the same ids.
@@ -105,7 +111,9 @@ retrieval date:
   sentence has two refs, pick one: the source whose saved text holds the
   passage; among those an independent source over the group's own site, and
   either over Wikipedia.
-- No archive snaks (`P1065`, `P2960`): `archive_refs.py` adds them.
+- No archive snaks (`P1065`, `P2960`): `archive_refs.py` adds them. Except for a
+  page read in the Wayback Machine (dead site): `P854` the original URL, `P813`,
+  `P1065` the snapshot URL, `P2960` its date; `archive_refs.py` leaves it alone.
 - Websites, social media: no `reference`, no `quote`.
 
 ## Quotes
@@ -137,7 +145,7 @@ production list), `prose` for running text, `inference` for an implied fact
 | Facebook / Instagram / X | `P2013` / `P2003` / `P2002` | no |
 | YouTube channel ID / handle | `P2397` / `P11245` | no |
 | Mastodon | `P4033` `"user@instance"` | no |
-| Alias / former name | `<base>.extra.qs` (below) | no |
+| Alias / former name | `term: alias` claim (below) | no |
 
 Never add person-valued statements (founders, directors, members). A fact whose
 only source is Wikidata is skipped.
@@ -147,16 +155,29 @@ only source is Wikidata is skipped.
 - **P571 inception**: one date → plain `P571`. Two dates → both, each with `P1013`:
   `Q132555` de jure (e. V. founding, or the register entry if both are given),
   `Q712144` de facto (first meeting, rehearsal or performance). At most one of each.
-  The de jure date is preferred: its rank goes into `extra.qs`. If the item has one
+  The de jure date is preferred: give its claim `"rank": "preferred"`. If the item has one
   of them without the qualifier, write the claim with `P1013` (it adds the
   qualifier), then the other. Skip renamings, re-foundings, joining or leaving a
   parent club, or older local traditions.
 - **P159 / P6375**: the address only if the source calls it the registered seat, not a venue.
-  If the sources name a more precise place than the item's `P159` value (a district
-  or Ortsteil instead of the whole city or municipality, e.g. `Q758481` Aubing
-  instead of `Q1726` Munich), replace it: `SWITCH_VALUE` old → new in `extra.qs`,
-  and a `P159` claim with the new value and the reference (and `P6375`, if known).
-  The new value must lie in the old one; list the change under "Corrections".
+  Replace the item's `P159` value when the sources name a more precise place (a
+  district or Ortsteil instead of the whole city or municipality, e.g. `Q758481`
+  Aubing instead of `Q1726` Munich; the new value lies in the old one), or when the
+  old value is wrong and has no reliable reference (Hamburg for a club in
+  Norderstedt, cited only to an association's member list). Write two claims: a
+  `switch_value` (`"action": "switch_value"`, `old_value` the old QID, `value` the
+  new one, a `hint` with the evidence) and the companion: a plain `P159` claim with
+  the new value, its reference and quote (and `P6375`, if known). In one batch the
+  switch runs first, and the companion only adds the reference.
+
+  The policy lets the switch go **direct** when nothing speaks against it:
+  `triage` sends it direct only together with a companion whose passage is
+  verified and unhedged, and with no other `P159` value added. Route the
+  companion to the curator yourself (with `route_reason`) when it is doubtful
+  even though its passage checks out: the source doesn't name the seat (only a
+  contact or chair's address, the group's name), the sources disagree on the
+  place, or the old value has a reference that names a seat. The switch then
+  follows it to the curator. List every change under "Corrections".
 - **P1454 legal form**: when a source (imprint, register, official name) shows the
   group's own form. Not for a section of a larger club. e. V. and GbR: "Known QIDs". Other forms (gGmbH,
   foreign associations): `search_items` + `get_statements` first.
@@ -261,14 +282,16 @@ Awards (`P166`):
 
 | Route | Claims |
 |---|---|
-| `direct` | websites, social media, award-item structure (no passage needed); inception, seat, official name, legal form, memberships, member counts, awards with a verified, unhedged passage |
-| `curator` | a passage `verify` couldn't find, a circa qualifier without its cue word, a hedged passage (*wohl, vermutlich, soll*), dissolution (`P576`), anything outside the policy. They go into a curator batch with a review sheet |
+| `direct` | websites, social media, award-item structure (no passage needed); inception, seat, official name, legal form, memberships, member counts, awards with a verified, unhedged passage; aliases; a `P159` switch with a clean companion (above) |
+| `curator` | a passage `verify` couldn't find, a circa qualifier without its cue word, a hedged passage (*wohl, vermutlich, soll*), dissolution (`P576`), edits of existing data except aliases and clean `P159` switches, anything outside the policy. They go into a curator batch with a review sheet |
+| `skip` | a statement already on the item with everything the claim has (`verify` says so) |
 
 Set a route yourself, with `route_reason`, only for:
 - a claim whose source has no saved text (paywall, print only, script-rendered
   page): `route: curator`, the passage you know from a teaser or citing page as
   `hint`, `route_reason` saying why the text is missing;
-- award items to create and their creation claims (`award-items.md`).
+- award items to create and their creation claims (`award-items.md`);
+- a doubtful `P159` companion (see P159 above): `route: curator`, the switch follows.
 
 ## Run the checks
 
@@ -292,27 +315,28 @@ wi check  <base>.ingest.json
 entities without a quote are fine). Don't run `preflight` or `next`. A failed
 check you can't fix stays in the curator route; note it in the report.
 
-## Lines the ingest file can't hold: `<base>.extra.qs`
+## Edits of what the item has
 
-The ingest format has no ranks, no aliases for existing items, no
-`SWITCH_VALUE` and no deprecation. Until wikibase-ingest supports them, write
-these as QuickStatements V1 lines, TAB-separated, the item QID on every line, in
-`<base>.extra.qs` (only when there is at least one). `build_batches.py` collects
-them into `000_all.extra.qs`, which is run **before** the pipeline's batches.
+Aliases, ranks and corrections are claims in the ingest file too (wikibase-ingest
+`reference/ingest-file.md`, "Edits"). Their ids: `<key>:<what>:<slug>`
+(`…:alias:de:volksspielbuehne-garstedt`, `…:P159:switch-Q1055-Q3928`). Give each a
+`route_reason`; `verify` checks that the edit applies, `triage` routes it (aliases
+direct, other edits to the curator unless the P159 rule above lets them go direct).
 
-| Case | Line |
+| Case | Claim |
 |---|---|
-| Alias / former name | `Q…	Ade	"SeTA"` (`Aen` for English) |
-| De jure inception preferred | `Q…	P571	+1991-00-00T00:00:00Z/9	R+	P1013	Q132555` |
-| Wrong value, old value has no reliable ref (only `S143` or none) | `SWITCH_VALUE	Q…	P159	Q<wrong>	Q<right>`; the claim with the right value and your reference goes into the ingest file |
-| Wrong property, right value | `SWITCH_PROPERTY	Q…	P<wrong>	<value>	P<right>` (same data type only; the new property comes last) |
-| Outdated value that was once right (old website, former name) | the new value as a claim; `Q…	P856	"<new URL>"	R+` here; old stays normal |
-| Wrong rank | `Q…	P…	<value>	R+` / `R0` / `R-` |
-| Value never correct | `Q…	P…	<value>	R-	P2241	Q41755623` (or another reason, via `search_items`) |
+| Alias / former name | `{"term": "alias", "value": {"type": "monolingualtext", "text": "SeTA", "lang": "de"}}` (no `property`) |
+| Wrong description (e.g. the wrong town) | `{"term": "description", "value": {… "lang": "de"}}`, one per language |
+| De jure inception preferred | the `P571` claim with `"rank": "preferred"` |
+| Wrong value, old value has no reliable ref (only `S143`, none, or a source that doesn't state it) | `"action": "switch_value"`, `old_value`, `value`; plus the companion claim with the right value and your reference |
+| Wrong property, right value | `"action": "switch_property"`, `new_property` (same data type only) |
+| Outdated value that was once right (old website, former name) | the new value as a claim with `"rank": "preferred"`; the old one stays normal |
+| Wrong rank | the claim repeated with the right `rank` |
+| Value never correct | the claim repeated with `"rank": "deprecated"` and qualifier `P2241` `Q41755623` (or another reason, via `search_items`) |
 
 A wrong value backed by a reliable reference: don't change it; report it as a
-conflict. Never remove anything (`-` prefix, `REMOVE_QUAL`, `REMOVE_REF`). No
-references in this file. List every line under "Corrections" in the report.
+conflict. Never remove anything (`"action": "remove"`, `remove_qualifier`,
+`remove_reference`). List every edit under "Corrections" in the report.
 
 ## Report (`<base>.qs-report.md`)
 
@@ -328,7 +352,7 @@ with nothing to flag is just the heading line.
 # QuickStatements report: <Group name> (<QID>)
 
 ## Corrections
-- P159 headquarters: Q<wrong> → Q<right> (SWITCH_VALUE in extra.qs), per the imprint; old references kept, new one added.
+- P159 headquarters: Q<wrong> → Q<right> (`switch_value`, direct), per the imprint ("Sitz in …"); old references kept, new one added.
 
 ## Conflicts between the item and the article
 - Item says inception 1948 with a press reference; the Chronik says 1946. Not changed; check by hand.

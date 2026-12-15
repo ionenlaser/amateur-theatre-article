@@ -5,66 +5,63 @@ neutral, referenced MediaWiki article, and proposes the matching Wikidata
 statements in the same run. The statements go through the
 [wikibase-ingest](https://gitlab.wikimedia.org/kristbaum/wikibase-ingest) pipeline: an ingest file per group,
 every passage checked against the saved source text, every claim routed to a
-direct or a curator batch. See [SKILL.md](SKILL.md) for the full instructions.
+direct or a curator batch. See [SKILL.md](skills/amateur-theatre-article/SKILL.md) for the full instructions.
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
-| `SKILL.md` | Skill definition (frontmatter + instructions) |
-| `references/` | Reference docs the skill loads on demand (`award-items.md` only when an award needs a new item), the routing policy (`policy.json`) and the cue words for `verify` (`cues.json`) |
-| `scripts/save_source.py` | Saves a cited page as plain text, for the passage check |
-| `amateur-theatre-article.skill` | Packaged skill, ready to upload |
+| `skills/amateur-theatre-article/` | The skill itself, in the tool-neutral [Agent Skills](https://agentskills.io) folder layout |
+| `skills/amateur-theatre-article/SKILL.md` | Skill definition (frontmatter + instructions) |
+| `skills/amateur-theatre-article/references/` | Reference docs the skill loads on demand (`award-items.md` only when an award needs a new item), the routing policy (`policy.json`) and the cue words for `verify` (`cues.json`) |
+| `skills/amateur-theatre-article/scripts/save_source.py` | Saves a cited page as plain text, for the passage check |
 | `theaterlist.csv` | List of theatre groups on Wikidata (not part of the skill) |
-| `articles/` | Generated articles (`.wiki`), ready to paste into the wiki, with their feedback reports (`.report.md`), ingest files (`.ingest.json`), saved source texts (`sources/`), extra QuickStatements lines (`.extra.qs`) and reports (`.qs-report.md`); after `build_batches.py` the merged `000_all.ingest.json`, its `batches/` and the folder-wide `000_all.*` files. Folders up to `articles10/` hold hand-written `.qs` batches from before the pipeline |
+| `articles/` | Generated articles (`.wiki`), ready to paste into the wiki, with their feedback reports (`.report.md`), ingest files (`.ingest.json`), saved source texts (`sources/`) and reports (`.qs-report.md`); after `build_batches.py` the merged `000_all.ingest.json`, its `batches/` and the folder-wide `000_all.*` files. Folders up to `articles10/` hold hand-written `.qs` batches from before the pipeline |
 | `build_batches.py` | Post-processing: merges the ingest files and writes the batches with wikibase-ingest (older folders: batch URLs and `000_all.*` files) |
 | `archive_refs.py` | Post-processing: adds Internet Archive snapshots to references and QuickStatements batches |
 | `upload_articles.py` | Uploads the articles to the wiki |
-
-## Building the `.skill` file
-
-A `.skill` file is a plain zip archive with `SKILL.md`, `references/` and
-`scripts/` at the archive root. Rebuild it after editing any of them:
-
-```sh
-rm -f amateur-theatre-article.skill
-zip -r amateur-theatre-article.skill SKILL.md references scripts -x '*/__pycache__/*'
-```
 
 The skill builds on the **wikibase-ingest** skill: install that one too. Its
 command line needs a shell with network access and runs with `uv` if installed.
 
 ## Installing
 
-### Claude.ai / Claude desktop app
+The skill lives in `skills/amateur-theatre-article/` as a plain folder
+(`SKILL.md` plus `references/` and `scripts/`), so any agent that reads Agent
+Skills folders can use it directly.
 
-1. Open **Settings → Capabilities** and make sure **Skills** is enabled.
-2. Click **Upload skill** and choose `amateur-theatre-article.skill`.
-3. To update the skill, delete the old version and upload the new file.
+### Claude Code (or other agents reading skill folders)
 
-### Claude Code
-
-Claude Code reads skills from folders instead of `.skill` files. Copy or symlink
-this repository into a skills directory:
+Symlink the skill folder into a skills directory:
 
 ```sh
 # for all your projects
-ln -s "$PWD" ~/.claude/skills/amateur-theatre-article
+ln -s "$PWD/skills/amateur-theatre-article" ~/.claude/skills/amateur-theatre-article
 
 # or for a single project only
 mkdir -p /path/to/project/.claude/skills
-ln -s "$PWD" /path/to/project/.claude/skills/amateur-theatre-article
+ln -s "$PWD/skills/amateur-theatre-article" /path/to/project/.claude/skills/amateur-theatre-article
 ```
 
 Restart Claude Code; the skill then appears in the skills list.
+
+### Claude.ai / Claude desktop app
+
+Zip the folder on demand (the archive is not kept in the repo) and upload it
+under **Settings → Capabilities → Upload skill**:
+
+```sh
+(cd skills && zip -r /tmp/amateur-theatre-article.zip amateur-theatre-article -x '*/__pycache__/*')
+```
 
 ## Archiving references and building the batches
 
 After generating articles, run `archive_refs.py` to snapshot every cited web page
 in the [Internet Archive](https://web.archive.org/) and add the snapshot links to
 the articles and QuickStatements batches, then `build_batches.py` to build the
-batch URLs. Both are separate steps, not part of the skill, and need only
-Python 3 (standard library). Archiving needs archive.org S3 keys
+batch URLs. Both are separate steps, not part of the skill. `archive_refs.py`
+needs only Python 3 (standard library); `build_batches.py` runs with `uv run`
+(it calls wikibase-ingest). Archiving needs archive.org S3 keys
 (https://archive.org/account/s3.php):
 
 ```sh
@@ -72,8 +69,8 @@ export IA_ACCESS_KEY=… IA_SECRET_KEY=…
 python3 archive_refs.py --dry-run   # list the URLs it would archive (no keys needed)
 python3 archive_refs.py             # archive and update articles/ in place
 python3 archive_refs.py articles/Foo.wiki other-folder/   # specific files or folders
-python3 build_batches.py            # build the batch files of articles/
-python3 build_batches.py other-folder/
+uv run build_batches.py            # build the batch files of articles/
+uv run build_batches.py other-folder/
 ```
 
 For each `<ref>`, the script takes the first external link. Wikimedia links
@@ -95,19 +92,24 @@ retrieved date (P813) only. `archive_refs.py` adds archive URL (P1065) and
 archive date (P2960) to every source with a P854 and no P1065, reusing the
 snapshot it took for the article, so every claim citing it carries them.
 `build_batches.py` then, with the wikibase-ingest command line (from
-`$WIKIBASE_INGEST`, the `PATH`, or the skill under `~/.claude/skills`):
+`$WIKIBASE_INGEST`, the `PATH`, or, with a warning, the skill under
+`~/.claude/skills`). This project depends on wikibase-ingest (an editable
+checkout in `../wikibase-ingest`, see `pyproject.toml`), so run it with `uv run`:
 
 1. merges every `<base>.ingest.json` of the folder into `000_all.ingest.json`;
 2. runs `check`, `preflight --write` (live checks; statements already on the
    item become skips) and `next --urls`, which writes `batches/direct_NNN.qs`,
    `batches/curator_NNN.qs` with a review sheet `curator_NNN.md`, and their
    [QuickStatements 3.0](https://qs-dev.toolforge.org/) links (`.qs.url`);
-3. collects every `<base>.extra.qs` (aliases, ranks, corrections the ingest
-   format can't hold yet) into `000_all.extra.qs(.url)`;
-4. rebuilds `000_all.qs-report.md` from the group reports.
+3. rebuilds `000_all.qs-report.md` from the group reports.
 
-Upload `000_all.extra.qs` first, then the direct batches, then the curator
-batches after reading their review sheets. After each upload, read its report
+Aliases, ranks and corrections (`switch_value`, descriptions) are claims in the
+ingest files. The routing policy (`references/policy.json`) lets aliases and a
+headquarters switch (`switch_value:P159`) go direct when the new place has a
+verified passage and nothing contradicts it; other edits go to the curator.
+
+Upload the direct batches first, then the curator batches after reading their
+review sheets. After each upload, read its report
 back so claims waiting for new award items follow:
 
 ```sh

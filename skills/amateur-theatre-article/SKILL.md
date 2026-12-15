@@ -27,7 +27,6 @@ Input: one QID. `<base>` = the group's name with spaces as underscores
 | `<base>.report.md` | Step 4 | `references/report-format.md` |
 | `sources/<base>/<id>.txt` | Step 2 | the cited pages as plain text |
 | `<base>.ingest.json`, `<base>.qs-report.md` | Step 5 | `references/wikidata.md`; awards needing a new item: `references/award-items.md` |
-| `<base>.extra.qs` | Step 5, only for aliases, ranks and corrections | `references/wikidata.md` |
 
 `{{DynamicInfobox}}` renders the item's structured data on the wiki. The article
 adds prose, context and citations; it does not re-key the infobox.
@@ -214,8 +213,10 @@ texts and the Step 1 `get_statements` result; no new research, except:
    ones, and existing ones that lack a real reference.
 2. For each, take the article's ref for that fact as the claim's source, and
    copy the passage from the saved text (`grep -n`) as its `quote`.
-3. Write `<base>.ingest.json`; aliases, ranks and corrections of clear errors
-   (`SWITCH_VALUE`, deprecation) go into `<base>.extra.qs`. Never remove statements.
+3. Write `<base>.ingest.json`, with ids in ASCII (`<key>`, see the reference
+   file). Aliases, ranks and corrections of clear errors (`switch_value`,
+   deprecation, wrong descriptions) are claims in it too ("Edits of what the
+   item has"). Never remove statements.
 4. Run `wi verify` (fix the quotes it can't find), then `verify --write`,
    `triage --policy <skill>/references/policy.json --write` and `check`
    until it reports 0 errors (commands in the reference file).
@@ -235,10 +236,11 @@ In the final message:
 3. Tell the user to run `archive_refs.py` and then `build_batches.py` on the
    output folder next. The first adds archive links to the refs and to the
    ingest files' sources; the second merges the ingest files into
-   `000_all.ingest.json`, runs `preflight` and `next` (batches in `batches/`),
-   and collects `000_all.extra.qs`. The batches are only ready after that.
-   Upload order: `000_all.extra.qs`, then the direct batches, then the curator
-   batches after reading their review sheets (`batches/curator_NNN.md`). After
+   `000_all.ingest.json` and runs `preflight` and `next` (batches in
+   `batches/`). Run it as `uv run build_batches.py` in this repository, so it
+   uses the wikibase-ingest it depends on. The batches are only ready after
+   that. Upload order: the direct batches, then the curator batches after
+   reading their review sheets (`batches/curator_NNN.md`). After
    each upload: `wi resolve 000_all.ingest.json <report.csv>`, which writes the
    claims that waited for new award items.
 4. List facts outside the default property set (e.g. P973) and ask

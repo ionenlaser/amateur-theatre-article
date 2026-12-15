@@ -5,6 +5,11 @@
 across inline tags or `&nbsp;` yet, so pages are saved as plain text: one line
 per paragraph, entities decoded, whitespace collapsed. Copy quotes from this file.
 
+A near-empty page that forwards with <meta http-equiv="refresh"> (a splash page)
+is followed, up to 3 times; the script then names the page the text comes from,
+and that URL is the one to cite. In PDFs, words hyphenated across a line break
+are joined again ("War-" + "te" -> "Warte"), so quotes match the running text.
+
 Usage:
     python3 save_source.py URL OUT.txt
 Exit code 0 on success, 1 when the page can't be fetched or has no text.
@@ -16,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 
 USER_AGENT = "amateur-theatre-article/1.0 (source snapshot for citation checks)"
@@ -57,6 +63,30 @@ def html_to_text(markup):
     return "\n".join(l for l in lines if l) + "\n"
 
 
+# A hyphen at a line end before one of these is a dash or a shared ending ("Kinder- und Jugend").
+KEEP_HYPHEN_BEFORE = {"und", "oder", "bzw", "bis", "sowie", "als", "wie", "an", "and", "or", "to"}
+
+
+def join_hyphenated(lines):
+    """Join words split across lines: "War-" + "te (im Format)" -> "Warte (im Format)"."""
+    out = []
+    for line in lines:
+        prev = out[-1] if out else ""
+        first = line.split(" ", 1)[0].rstrip(".,;:!?)")
+        if (
+            re.search(r"[a-zäöüß]-$", prev)
+            and re.match(r"[a-zäöüß]", line)
+            and first.lower() not in KEEP_HYPHEN_BEFORE
+        ):
+            word, _, rest = line.partition(" ")
+            out[-1] = prev[:-1] + word
+            if rest:
+                out.append(rest)
+        else:
+            out.append(line)
+    return out
+
+
 def pdf_to_text(data):
     if not shutil.which("pdftotext"):
         sys.exit("PDF source, but pdftotext is not installed")
@@ -66,29 +96,53 @@ def pdf_to_text(data):
         out = subprocess.run(["pdftotext", "-layout", f.name, "-"],
                              capture_output=True, check=True).stdout
     text = out.decode("utf-8", "replace")
-    lines = (re.sub(r"\s+", " ", l).strip() for l in text.splitlines())
-    return "\n".join(l for l in lines if l) + "\n"
+    lines = [l for l in (re.sub(r"\s+", " ", l).strip() for l in text.splitlines()) if l]
+    return "\n".join(join_hyphenated(lines)) + "\n"
+
+
+REFRESH = re.compile(
+    r"""<meta[^>]+http-equiv=["']?refresh["']?[^>]*content=["']?\s*\d*\s*;\s*url=([^"'>\s]+)""", re.IGNORECASE
+)
+
+
+def fetch(url):
+    """(data, content type, charset) of a URL; raises on failure."""
+    # urllib only sends ASCII: percent-encode umlauts etc. (IRI -> URI), keep what is encoded already
+    quoted = urllib.parse.quote(url, safe=":/?#[]@!$&'()*+,;=%~")
+    req = urllib.request.Request(quoted, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read(), r.headers.get("Content-Type", ""), r.headers.get_content_charset() or "utf-8"
 
 
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     url, out = sys.argv[1:]
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            data = r.read()
-            ctype = r.headers.get("Content-Type", "")
-            charset = r.headers.get_content_charset() or "utf-8"
-    except Exception as e:  # noqa: BLE001 - report any fetch failure the same way
-        print(f"could not fetch {url}: {e}", file=sys.stderr)
-        return 1
-    if "pdf" in ctype or data[:5] == b"%PDF-":
-        text = pdf_to_text(data)
-    elif "html" in ctype or b"<html" in data[:2000].lower():
-        text = html_to_text(data.decode(charset, "replace"))
-    else:
-        text = data.decode(charset, "replace")
+    start = url
+    for _ in range(4):
+        try:
+            data, ctype, charset = fetch(url)
+        except Exception as e:  # noqa: BLE001 - report any fetch failure the same way
+            print(f"could not fetch {url}: {e}", file=sys.stderr)
+            return 1
+        if "pdf" in ctype or data[:5] == b"%PDF-":
+            text = pdf_to_text(data)
+            break
+        if not ("html" in ctype or b"<html" in data[:2000].lower()):
+            text = data.decode(charset, "replace")
+            break
+        markup = data.decode(charset, "replace")
+        text = html_to_text(markup)
+        target = REFRESH.search(markup)
+        if not target or len(text.strip()) >= 300:
+            break
+        nxt = urllib.parse.urljoin(url, target.group(1))
+        if nxt == url:
+            break
+        print(f"{url} forwards to {nxt} (meta refresh); following", file=sys.stderr)
+        url = nxt
+    if url != start:
+        print(f"text from {url}: cite that URL", file=sys.stderr)
     if len(text.strip()) < 50:
         print(f"no text in {url} (script-rendered page?)", file=sys.stderr)
         return 1
