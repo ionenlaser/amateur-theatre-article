@@ -1,9 +1,24 @@
 """Build the QuickStatements batch files of article folders.
 
-Run this after archive_refs.py, or after changing a .qs file by hand. For every
-folder it rewrites the "## Batches" section of each <base>.qs-report.md (file names
-and counts; the QuickStatements 3.0 URLs go only into .url files) and rebuilds the folder-wide 000_all.qs, 000_all.qs.url,
-000_all.award-items.qs(.url), 000_all.pending.qs and 000_all.qs-report.md.
+Run this after archive_refs.py, or after changing an ingest or .qs file by hand.
+
+Folders with ingest files (<base>.ingest.json, the wikibase-ingest format):
+  - merges them into 000_all.ingest.json (its state file, 000_all.ingest.state.json,
+    keeps what was already uploaded, so a rerun only adds new batches),
+  - runs `wikibase-ingest check`, `preflight --write` and `next --urls`, which write
+    batches/direct_NNN.qs and batches/curator_NNN.qs (with review sheets) and their
+    .qs.url files,
+  - collects every <base>.extra.qs (aliases, ranks, corrections) into
+    000_all.extra.qs(.url), to be run before the batches.
+
+Older folders with hand-written batches (<base>.qs, .award-items.qs, .pending.qs):
+rewrites the "## Batches" section of each <base>.qs-report.md and rebuilds
+000_all.qs(.url), 000_all.award-items.qs(.url) and 000_all.pending.qs.
+
+Both: rebuilds 000_all.qs-report.md from the group reports.
+
+The wikibase-ingest command is taken from $WIKIBASE_INGEST, the PATH, or the
+wikibase-ingest skill under ~/.claude/skills.
 
 Usage:
     python3 build_batches.py [PATH ...]   # PATH: folders or files in them (default: articles)
@@ -11,12 +26,19 @@ Usage:
 
 import argparse
 import datetime as dt
+import os
 import re
+import shlex
+import shutil
+import subprocess
+import sys
 import urllib.parse
 from pathlib import Path
 
 QS_BASE_URL = "https://qs-dev.toolforge.org/batch/new?v1="
-QS_SUFFIXES = (".award-items.qs", ".pending.qs", ".qs")
+QS_SUFFIXES = (".award-items.qs", ".pending.qs", ".extra.qs", ".qs")
+MERGED = "000_all.ingest.json"
+KEEP = {"000_all.tasks.md", MERGED, "000_all.ingest.state.json"}
 
 
 def qs_kind(path):
@@ -106,21 +128,78 @@ def write_batch(folder, name, files):
     return len(cmds), url
 
 
-def rebuild_batches(folder):
+def find_cli():
+    """Return the wikibase-ingest command as an argument list."""
+    if cmd := os.environ.get("WIKIBASE_INGEST"):
+        return shlex.split(cmd)
+    if path := shutil.which("wikibase-ingest"):
+        return [path]
+    skills = Path.home() / ".claude" / "skills"
+    found = sorted(skills.glob("**/wikibase-ingest/scripts/wikibase-ingest"))
+    if found:
+        return ["sh", str(found[-1])]
+    sys.exit(
+        "wikibase-ingest not found: install the wikibase-ingest skill, or set "
+        "WIKIBASE_INGEST to its scripts/wikibase-ingest"
+    )
+
+
+def run_cli(cli, *args):
+    """Run a wikibase-ingest command, echo its output, return its exit code."""
+    result = subprocess.run([*cli, *map(str, args)], capture_output=True, text=True)
+    for line in (result.stdout + result.stderr).splitlines():
+        print(f"    {line}")
+    return result.returncode
+
+
+def build_ingest(folder, cli):
+    """Merge the ingest files and write the batches that are ready. Return report lines."""
+    ingests = sorted(
+        p for p in folder.glob("*.ingest.json") if not p.name.startswith("000_")
+    )
+    if not ingests:
+        return []
+    merged = folder / MERGED
+    print(f"  merging {len(ingests)} ingest files into {merged.name}")
+    if run_cli(cli, "merge", merged, *ingests, "--force", "--project", f"Amateur Theatre Wiki: {folder.name}"):
+        return [f"- `{MERGED}`: merge failed, see the output of build_batches.py"]
+    for step in (("check",), ("preflight", "--write"), ("next", "--urls")):
+        print(f"  {step[0]}")
+        if run_cli(cli, step[0], merged, *step[1:]):
+            return [f"- `{MERGED}`: `{step[0]}` failed, see the output of build_batches.py"]
+    out = []
+    batches = sorted((folder / "batches").glob("*.qs"))
+    for b in batches:
+        n = len(commands(b))
+        sheet = b.with_suffix(".md")
+        review = f", review sheet `batches/{sheet.name}`" if sheet.exists() else ""
+        out.append(f"- `batches/{b.name}`: {n} commands{review}; open `batches/{b.name}.url`")
+    out.append(
+        f"- After uploading a batch: `wikibase-ingest resolve {MERGED} <report.csv>`; "
+        f"what still waits (claims on new award items): `wikibase-ingest report {MERGED}`"
+    )
+    return out
+
+
+def rebuild_batches(folder, cli=None):
     """Update every group report's batch links and rebuild the 000_all.* files."""
     bases = sorted({qs_kind(p)[0] for p in folder.glob("*.qs") if qs_kind(p)})
     for base in bases:
         update_report(folder, base)
     for p in folder.glob("000_all.*"):
-        if p.name != "000_all.tasks.md":
+        if p.name not in KEEP:
             p.unlink()
     main = group_files(folder, ".qs")
     awards = group_files(folder, ".award-items.qs")
     pending = group_files(folder, ".pending.qs")
+    extra = group_files(folder, ".extra.qs")
     reports = sorted(
         p for p in folder.glob("*.qs-report.md") if not p.name.startswith("000_")
     )
-    if not (main or awards or pending or reports):
+    has_ingest = any(
+        not p.name.startswith("000_") for p in folder.glob("*.ingest.json")
+    )
+    if not (main or awards or pending or extra or reports or has_ingest):
         return
     out = [
         (
@@ -128,6 +207,14 @@ def rebuild_batches(folder):
             f"from {len(reports)} group reports.\n\n## Batches"
         )
     ]
+    if extra:
+        n, url = write_batch(folder, "000_all.extra.qs", extra)
+        out.append(
+            f"- Run first: `000_all.extra.qs` (aliases, ranks, corrections), {n} commands "
+            f"from {len(extra)} groups; open `000_all.extra.qs.url`"
+        )
+    if has_ingest:
+        out += build_ingest(folder, cli or find_cli())
     if main:
         n, url = write_batch(folder, "000_all.qs", main)
         out.append(

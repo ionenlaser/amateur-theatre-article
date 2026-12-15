@@ -9,8 +9,9 @@ description: >-
   Reads the Wikidata item, researches the group online, and outputs MediaWiki
   markup with {{DynamicInfobox|qid=...}} and {{AIGenerated}}, enwiki interwiki
   links for generic topics, and local links for amateur-theatre topics. Then
-  writes referenced Wikidata statements (inception, awards, aliases, social
-  media) as a QuickStatements V1 batch. Trigger even when templates are not named. Do
+  writes referenced Wikidata statements (inception, awards, member counts,
+  social media) as a wikibase-ingest ingest file, with every passage checked
+  against the saved source text. Trigger even when templates are not named. Do
   NOT use for general Wikidata reconciliation or authority-file lookups
   (normdata-search) or the Baroque ceiling-painting corpus (deckenmalerei-lab).
 ---
@@ -24,11 +25,22 @@ Input: one QID. `<base>` = the group's name with spaces as underscores
 |---|---|---|
 | `<base>.wiki` | Step 3 | `references/article-format.md` |
 | `<base>.report.md` | Step 4 | `references/report-format.md` |
-| `<base>.qs`, `<base>.qs-report.md` | Step 5 | `references/quickstatements.md` |
-| `<base>.award-items.qs`, `<base>.pending.qs` | Step 5, only for awards needing a new item | `references/award-items.md` |
+| `sources/<base>/<id>.txt` | Step 2 | the cited pages as plain text |
+| `<base>.ingest.json`, `<base>.qs-report.md` | Step 5 | `references/wikidata.md`; awards needing a new item: `references/award-items.md` |
+| `<base>.extra.qs` | Step 5, only for aliases, ranks and corrections | `references/wikidata.md` |
 
 `{{DynamicInfobox}}` renders the item's structured data on the wiki. The article
 adds prose, context and citations; it does not re-key the infobox.
+
+**Division of labour.** The Wikidata statements go through the
+**wikibase-ingest** skill's pipeline: its ingest file format, `verify`
+(passages against the saved source texts, statements against the live item),
+`triage`, `check`, and later `preflight`, `next` and `resolve` for the batches.
+This skill adds the theatre-group data model, the fixed QIDs, the routing policy
+(`references/policy.json`) and the cue words (`references/cues.json`). For
+formats and tool behaviour, wikibase-ingest wins; for what a theatre group's
+item gets, this skill does. `wi` = `sh <wikibase-ingest skill dir>/scripts/wikibase-ingest`;
+`<skill>` = this skill's folder.
 
 ## Working rules
 
@@ -45,8 +57,8 @@ adds prose, context and citations; it does not re-key the infobox.
 **Ledger**: keep it terse, one line per source, plus one line per problem:
 
 ```
-SRC chronik | https://…/chronik | Chronik | Theatergruppe X e. V. | founded 1951; e. V. 1962; 117 members (2019); plays 1951–2024
-SRC press1  | https://…/artikel | 70 Jahre … | Kreiszeitung, 12 Mar 2021 | founded 1950 (!); Kulturpreis Achim 2018 for "Krug"
+SRC chronik | https://…/chronik | Chronik | Theatergruppe X e. V. | founded 1951; e. V. 1962; 117 members (2019); plays 1951–2024 | text
+SRC press1  | https://…/artikel | 70 Jahre … | Kreiszeitung, 12 Mar 2021 | founded 1950 (!); Kulturpreis Achim 2018 for "Krug" | no text: paywall
 SOCIAL facebook.com/xyz ; instagram.com/xyz ; youtube.com/@xyz   (from site footer)
 PROBLEM conflict | founding 1951 (chronik) vs 1950 (press1)
 PROBLEM error    | https://…/archiv 404
@@ -54,6 +66,9 @@ PROBLEM weak     | venue only on own site
 PROBLEM lead     | Festschrift 2001, print only
 PROBLEM unread   | press2 paywalled; cited for the 2015 premiere from the teaser
 ```
+
+The `SRC` id doubles as the name of the source's saved text,
+`sources/<base>/<id>.txt`; the last field says whether it was saved.
 
 ## Step 1 — Read the Wikidata item
 
@@ -87,6 +102,13 @@ main conversation. No subagent tool available → do this step inline.
 
 Find every item in the checklist, or confirm it can't be found. Log each find
 in the ledger with its URL, title and site.
+
+**Save the text of every source** you log, right after reading it:
+`python3 <skill>/scripts/save_source.py <url> <output folder>/sources/<base>/<id>.txt`
+(Wikipedia: the article URL). Step 5 copies its quotes from these files, so a
+fact counts as verifiable only if its words are in the saved text. Failure
+(script-rendered page, paywall, block, print only) → note `no text: <reason>`
+on the `SRC` line; don't retry.
 
 | Find | Details |
 |---|---|
@@ -180,29 +202,45 @@ Check the article; fix any failing point before you go on:
 Then read `references/report-format.md` and write `<base>.report.md` from the
 `PROBLEM` lines.
 
-## Step 5 — QuickStatements batch
+## Step 5 — Wikidata statements (wikibase-ingest)
 
-Read `references/quickstatements.md`. Work only from the article, the ledger and
-the Step 1 `get_statements` result; no new research, except:
+Read `references/wikidata.md`, and wikibase-ingest `reference/ingest-file.md`
+once per session. Work only from the article, the ledger, the saved source
+texts and the Step 1 `get_statements` result; no new research, except:
 - no social-media links in the ledger → fetch the homepage once for its profile links;
 - an award without an item → read `references/award-items.md` and follow it.
 
-1. List the facts missing from the item (property table in the reference file).
-2. Reference each one from the article's ref for that fact.
-3. Fix clear errors on the item (`SWITCH_VALUE`, ranks); never remove statements.
-4. Write `<base>.qs` and `<base>.qs-report.md` (and the award files, if any).
-   Write no batch URLs, no `## Batches` section and no `000_*` files.
+1. List the facts for the item (property table in the reference file): missing
+   ones, and existing ones that lack a real reference.
+2. For each, take the article's ref for that fact as the claim's source, and
+   copy the passage from the saved text (`grep -n`) as its `quote`.
+3. Write `<base>.ingest.json`; aliases, ranks and corrections of clear errors
+   (`SWITCH_VALUE`, deprecation) go into `<base>.extra.qs`. Never remove statements.
+4. Run `wi verify` (fix the quotes it can't find), then `verify --write`,
+   `triage --policy <skill>/references/policy.json --write` and `check`
+   until it reports 0 errors (commands in the reference file).
+5. Write `<base>.qs-report.md`. Write no batches, batch URLs, `## Batches`
+   section or `000_*` files.
+
+⛔ No shell, or the `wi` tools can't run (no network, no `uv`, PyPI blocked) →
+still write the ingest file, say that it is unchecked, and give the user the
+step 4 commands.
 
 ## Step 6 — Hand over
 
 In the final message:
 1. Name the files written.
-2. Tell the user to run `archive_refs.py` and then `build_batches.py` on the
-   output folder next. The first adds archive links to refs and `.qs` files, the
-   second writes the batch URLs and rebuilds the `000_all.*` files. The batches
-   are only ready after that.
-3. If award items were proposed: run the award-items batch, then tell Claude
-   "<award label> is Q…".
+2. Say how the claims were routed (`wi check`/`triage` counts: direct,
+   curator) and which passages failed the check.
+3. Tell the user to run `archive_refs.py` and then `build_batches.py` on the
+   output folder next. The first adds archive links to the refs and to the
+   ingest files' sources; the second merges the ingest files into
+   `000_all.ingest.json`, runs `preflight` and `next` (batches in `batches/`),
+   and collects `000_all.extra.qs`. The batches are only ready after that.
+   Upload order: `000_all.extra.qs`, then the direct batches, then the curator
+   batches after reading their review sheets (`batches/curator_NNN.md`). After
+   each upload: `wi resolve 000_all.ingest.json <report.csv>`, which writes the
+   claims that waited for new award items.
 4. List facts outside the default property set (e.g. P973) and ask
    whether to add them to the default set.
 
@@ -210,5 +248,5 @@ Then stop.
 
 ## Follow-up: "<award label> is Q…"
 
-Read `references/award-items.md`, section "Resolving placeholders", and follow it
-for the whole output folder. No new research.
+Read `references/award-items.md`, section "Resolving", and follow it for the
+whole output folder. No new research.

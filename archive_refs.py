@@ -7,9 +7,12 @@ snapshot from the last six months instead of taking a new one:
     <ref name="site">[https://example.de/ Über uns], Example e.V., retrieved 14 October 2026.</ref>
  -> <ref name="site">[https://example.de/ Über uns], Example e.V., retrieved 14 October 2026. [https://web.archive.org/web/20261014120000/https://example.de/ Archived] on 14 October 2026.</ref>
 
-The QuickStatements files next to each article (<base>.qs, <base>.award-items.qs,
-<base>.pending.qs) get the same snapshots: every reference block with an S854
-reference URL and no S1065 gets an S1065 archive URL and an S2960 archive date.
+The ingest files next to each article (<base>.ingest.json, read by wikibase-ingest)
+get the same snapshots: every source with a P854 reference URL and no P1065 gets a
+P1065 archive URL and a P2960 archive date snak, so every claim citing it carries them.
+Older QuickStatements files (<base>.qs, <base>.award-items.qs, <base>.pending.qs)
+are handled too: every reference block with an S854 reference URL and no S1065
+gets an S1065 archive URL and an S2960 archive date. <base>.extra.qs has no references.
 
 Run build_batches.py afterwards to write the batch URLs and the 000_all.* files.
 
@@ -302,13 +305,55 @@ def process_qs(path, cache, dry_run):
     return missing
 
 
+ARCHIVE_PROPERTIES = {
+    "P1065": {"label": "archive URL", "datatype": "url"},
+    "P2960": {"label": "archive date", "datatype": "time"},
+}
+
+
+def process_ingest(path, cache, dry_run):
+    """Add P1065/P2960 snaks to every source with a P854 URL but no P1065."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    missing, changed = [], False
+    for source in data.get("sources", {}).values():
+        snaks = source.setdefault("snaks", [])
+        props = {s.get("property") for s in snaks}
+        url = next(
+            (s["value"].get("value") for s in snaks
+             if s.get("property") == "P854" and isinstance(s.get("value"), dict)),
+            None,
+        )
+        if not url or "P1065" in props or is_wikimedia(url):
+            continue
+        if dry_run:
+            print(f"  would archive {url}")
+            continue
+        snap = archive(url, cache, dry_run)
+        if not snap:
+            missing.append(url)
+            continue
+        snaks.append({"property": "P1065", "value": {"type": "string", "value": snap}})
+        snaks.append({"property": "P2960", "value": {
+            "type": "time",
+            "time": snapshot_time(snap).strftime("+%Y-%m-%dT00:00:00Z"),
+            "precision": 11,
+        }})
+        changed = True
+    if changed:
+        for pid, spec in ARCHIVE_PROPERTIES.items():
+            data.setdefault("properties", {}).setdefault(pid, spec)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(f"  updated {path}")
+    return missing
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
         "paths",
         nargs="*",
         default=["articles"],
-        help=".wiki files or folders (their .qs files are included)",
+        help=".wiki files or folders (their .ingest.json and .qs files are included)",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="list URLs without archiving"
@@ -317,13 +362,16 @@ def main():
     if not args.dry_run and not all(IA_KEYS):
         parser.error("IA_ACCESS_KEY and IA_SECRET_KEY must be set")
 
-    wikis, batches = [], []
+    wikis, ingests, batches = [], [], []
     for p in map(Path, args.paths):
         if p.is_dir():
             wikis += sorted(p.glob("*.wiki"))
+            ingests += sorted(q for q in p.glob("*.ingest.json") if not q.name.startswith("000_"))
             batches += sorted(q for q in p.glob("*.qs") if qs_kind(q))
         else:
             wikis.append(p)
+            if (q := p.with_name(p.stem + ".ingest.json")).exists():
+                ingests.append(q)
             batches += [
                 q for s in QS_SUFFIXES if (q := p.with_name(p.stem + s)).exists()
             ]
@@ -332,6 +380,9 @@ def main():
     for f in wikis:
         print(f)
         missing += [(f, u) for u in process_wiki(f, cache, args.dry_run)]
+    for f in ingests:
+        print(f)
+        missing += [(f, u) for u in process_ingest(f, cache, args.dry_run)]
     for f in batches:
         print(f)
         missing += [(f, u) for u in process_qs(f, cache, args.dry_run)]
