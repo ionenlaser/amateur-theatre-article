@@ -59,6 +59,7 @@ item gets, this skill does. `wi` = `sh <wikibase-ingest skill dir>/scripts/wikib
 SRC chronik | https://…/chronik | Chronik | Theatergruppe X e. V. | founded 1951; e. V. 1962; 117 members (2019); plays 1951–2024 | text
 SRC press1  | https://…/artikel | 70 Jahre … | Kreiszeitung, 12 Mar 2021 | founded 1950 (!); Kulturpreis Achim 2018 for "Krug" | no text: paywall
 SOCIAL facebook.com/xyz ; instagram.com/xyz ; youtube.com/@xyz   (from site footer)
+SOCIAL instagram.com/xyz_theater   (search: name "Theatergruppe X"; place "Achim" in bio; posts "Krug" 2024)
 PROBLEM conflict | founding 1951 (chronik) vs 1950 (press1)
 PROBLEM error    | https://…/archiv 404
 PROBLEM weak     | venue only on own site
@@ -68,6 +69,13 @@ PROBLEM unread   | press2 paywalled; cited for the 2015 premiere from the teaser
 
 The `SRC` id doubles as the name of the source's saved text,
 `sources/<base>/<id>.txt`; the last field says whether it was saved.
+
+**Write the ledger to disk** as you go: append each line to
+`sources/<base>/ledger.txt` the moment it is written, not at the end. A
+session or subagent that stops early leaves its finds there, and the next
+run continues from that file instead of researching again. `save_source.py`
+also records each saved page's URL in `sources/<base>/index.tsv`
+(`id`, URL cited, URL fetched, date).
 
 ## Step 1 — Read the Wikidata item
 
@@ -97,7 +105,9 @@ qualifiers or references; `search_items` when given a name instead of a QID;
 Hand this whole step to one general-purpose subagent with `model: sonnet`.
 Give it the Step 1 notes (name, town, P856, sitelink titles) and this
 section; it returns only the ledger lines, so fetched pages stay out of the
-main conversation. No subagent tool available → do this step inline.
+main conversation. No subagent tool available → do this step inline. Before
+starting, look for `sources/<base>/ledger.txt` and `index.tsv`: if an earlier
+run left them, give them to the subagent, which continues from there.
 
 Find every item in the checklist, or confirm it can't be found. Log each find
 in the ledger with its URL, title and site.
@@ -119,7 +129,7 @@ on the `SRC` line; don't retry.
 | Members | **every dated** member count with its year; split counts (adults + youth). The number of founders or founding members ("12 Gründungsmitglieder") is a member count dated to the founding |
 | Status | explicit dissolution evidence (register notice, press, own announcement, association list) |
 | Awards | exact name, year, awarding body, production, category/rank. Nominations are not awards |
-| Websites, social media | every official site; profile links from the site's footer or header |
+| Websites, social media | every official site; profile links from the site's footer or header. A platform without a linked profile: one search `"<name>" <town> <platform>` (Instagram, Facebook, YouTube); a profile it finds counts if it matches name and place (`references/wikidata.md`, "Social media"), logged with `(search: …)` |
 
 Order, with each batch sent in parallel:
 
@@ -206,7 +216,8 @@ Then read `references/report-format.md` and write `<base>.report.md` from the
 Read `references/wikidata.md`, and wikibase-ingest `reference/ingest-file.md`
 once per session. Work only from the article, the ledger, the saved source
 texts and the Step 1 `get_statements` result; no new research, except:
-- no social-media links in the ledger → fetch the homepage once for its profile links;
+- no social-media links in the ledger → fetch the homepage once for its profile links,
+  then one search per platform still missing (rules in `references/wikidata.md`);
 - an award without an item → read `references/award-items.md` and follow it.
 
 1. List the facts for the item (property table in the reference file): missing
@@ -242,7 +253,12 @@ In the final message:
    that. Upload order: the direct batches, then the curator batches after
    reading their review sheets (`batches/curator_NNN.md`). After
    each upload: `wi resolve 000_all.ingest.json <report.csv>`, which writes the
-   claims that waited for new award items.
+   claims that waited for new award items. Alternative to reading the sheets:
+   `uv run build_batches.py --curator-game curator <folder>` puts the curator's
+   added statements into `como/claims_curator.json`, a Yes/No Como game the user
+   uploads unlisted and plays alone; `wi como-sync 000_all.ingest.json <game URL>`
+   and a rerun put the confirmed ones into the next direct batch. Edits, aliases,
+   P159 switches and award items stay on the sheets.
 4. List facts outside the default property set (e.g. P973) and ask
    whether to add them to the default set.
 

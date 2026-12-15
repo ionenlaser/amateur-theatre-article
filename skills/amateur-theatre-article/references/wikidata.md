@@ -216,8 +216,19 @@ only source is Wikidata is skipped.
   usually `Q188` German; one `P407` per language for a multilingual site (e.g. a
   Low German site → `Q25433`; resolve other languages via `search_items`). An existing
   `P856` without `P407` → write the claim with the qualifier (it adds it).
-- **Social media**: only from real profile links (site footer/header, an opened
-  profile), never guessed.
+- **Social media**: from real profile links (site footer/header, an opened
+  profile), or from a search (`"<name>" <town> instagram`) when the profile
+  matches the group on both counts, never guessed:
+  - **name**: the profile's display name or handle is the group's name, an alias,
+    or its obvious short form (`theater99_scvm` for Theater99 of the SCVM);
+  - **place**: its bio, address or posts name the group's town, quarter or venue,
+    or its posts name a production from the ledger.
+  Not a person's, fan's, festival's or venue's account; two accounts of the
+  group → the active one (latest posts), and the other in the report. A match on
+  only one count → not added; a `PROBLEM weak` line instead. A profile found by
+  search gets `"route": "direct"` and `route_reason` "Found by search: <name
+  match>; <place match>." on its claim, and a line in the report under "Weak or
+  missing sources", so the reviewer can check it.
   - `P2013` Facebook: the username from `facebook.com/<username>`; for `facebook.com/<Name>-<digits>/`, the numeric id.
   - `P2003` Instagram: the handle, lowercase, without `@` or query string.
   - `P2397` YouTube channel ID: only a `/channel/UC…` id.
@@ -291,7 +302,9 @@ Set a route yourself, with `route_reason`, only for:
   page): `route: curator`, the passage you know from a teaser or citing page as
   `hint`, `route_reason` saying why the text is missing;
 - award items to create and their creation claims (`award-items.md`);
-- a doubtful `P159` companion (see P159 above): `route: curator`, the switch follows.
+- a doubtful `P159` companion (see P159 above): `route: curator`, the switch follows;
+- a social-media profile found by search (see Social media): `route: direct`,
+  `route_reason` naming the name and place match.
 
 ## Run the checks
 

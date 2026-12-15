@@ -26,6 +26,7 @@ For the person reviewing the `{{AIGenerated}}` page. Not uploaded
 
 ## Weak or missing sources
 - Founding year only on the group's own site.
+- Instagram theater_x_achim: found by search, not linked from the site (name matches; bio "Achim"; posts "Krug" 2024).
 - Repertoire: nothing found for 1990–2004; table marked incomplete.
 
 ## Leads for further research

@@ -15,6 +15,14 @@ rewrites the "## Batches" section of each <base>.qs-report.md and rebuilds
 
 Both: rebuilds 000_all.qs-report.md from the group reports.
 
+--curator-game NAME: the curator queue as a Como game. Added statements routed
+to the curator go to the game NAME instead of a curator batch; `como` writes
+como/claims_<NAME>.json (Yes/No, one logged-in answer decides). Upload it to
+Como without submitting the game for review (only you can play it), answer it,
+then `wikibase-ingest como-sync 000_all.ingest.json <game URL>` and run this
+script again: confirmed claims go into the next direct batch. Edits, aliases,
+P159 switches and award items stay in the curator batches.
+
 The wikibase-ingest command is taken from $WIKIBASE_INGEST, the PATH (run this
 script with `uv run build_batches.py`: the project depends on wikibase-ingest), or
 the wikibase-ingest skill under ~/.claude/skills (a warning says which version).
@@ -158,7 +166,7 @@ def run_cli(cli, *args):
     return result.returncode
 
 
-def build_ingest(folder, cli):
+def build_ingest(folder, cli, curator_game=None):
     """Merge the ingest files and write the batches that are ready. Return report lines."""
     ingests = sorted(
         p for p in folder.glob("*.ingest.json") if not p.name.startswith("000_")
@@ -169,7 +177,11 @@ def build_ingest(folder, cli):
     print(f"  merging {len(ingests)} ingest files into {merged.name}")
     if run_cli(cli, "merge", merged, *ingests, "--force", "--project", f"Amateur Theatre Wiki: {folder.name}"):
         return [f"- `{MERGED}`: merge failed, see the output of build_batches.py"]
-    for step in (("check",), ("preflight", "--write"), ("next", "--urls")):
+    steps = [("check",), ("preflight", "--write"), ("next", "--urls")]
+    if curator_game:
+        steps[1:1] = [("triage", "--curator-game", curator_game, "--write")]
+        steps.append(("como",))
+    for step in steps:
         print(f"  {step[0]}")
         if run_cli(cli, step[0], merged, *step[1:]):
             return [f"- `{MERGED}`: `{step[0]}` failed, see the output of build_batches.py"]
@@ -180,6 +192,11 @@ def build_ingest(folder, cli):
         sheet = b.with_suffix(".md")
         review = f", review sheet `batches/{sheet.name}`" if sheet.exists() else ""
         out.append(f"- `batches/{b.name}`: {n} commands{review}; open `batches/{b.name}.url`")
+    for game in sorted((folder / "como").glob("claims_*.json")) if curator_game else []:
+        out.append(
+            f"- Como game file `como/{game.name}`: upload it unlisted, play it, then "
+            f"`wikibase-ingest como-sync {MERGED} <game URL>` and run build_batches.py again"
+        )
     out.append(
         f"- After uploading a batch: `wikibase-ingest resolve {MERGED} <report.csv>`; "
         f"what still waits (claims on new award items): `wikibase-ingest report {MERGED}`"
@@ -187,7 +204,7 @@ def build_ingest(folder, cli):
     return out
 
 
-def rebuild_batches(folder, cli=None):
+def rebuild_batches(folder, cli=None, curator_game=None):
     """Update every group report's batch links and rebuild the 000_all.* files."""
     bases = sorted({qs_kind(p)[0] for p in folder.glob("*.qs") if qs_kind(p)})
     for base in bases:
@@ -213,7 +230,7 @@ def rebuild_batches(folder, cli=None):
         )
     ]
     if has_ingest:
-        out += build_ingest(folder, cli or find_cli())
+        out += build_ingest(folder, cli or find_cli(), curator_game)
     if main:
         n, url = write_batch(folder, "000_all.qs", main)
         out.append(
@@ -252,12 +269,17 @@ def main():
         default=["articles"],
         help="folders, or files whose folder is rebuilt",
     )
+    parser.add_argument(
+        "--curator-game",
+        metavar="NAME",
+        help="play the curator queue's added statements as this Como game (see above)",
+    )
     args = parser.parse_args()
     for folder in sorted(
         {p if p.is_dir() else p.parent for p in map(Path, args.paths)}
     ):
         print(folder)
-        rebuild_batches(folder)
+        rebuild_batches(folder, curator_game=args.curator_game)
 
 
 if __name__ == "__main__":

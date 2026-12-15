@@ -10,11 +10,16 @@ is followed, up to 3 times; the script then names the page the text comes from,
 and that URL is the one to cite. In PDFs, words hyphenated across a line break
 are joined again ("War-" + "te" -> "Warte"), so quotes match the running text.
 
+Each saved page is recorded in index.tsv in the same folder (id, URL to cite,
+URL fetched, date saved), one row per id, so the URL behind a text is never
+lost: an id saved again gets its row replaced.
+
 Usage:
     python3 save_source.py URL OUT.txt
 Exit code 0 on success, 1 when the page can't be fetched or has no text.
 """
 
+import datetime
 import html.parser
 import re
 import shutil
@@ -23,6 +28,7 @@ import sys
 import tempfile
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 USER_AGENT = "amateur-theatre-article/1.0 (source snapshot for citation checks)"
 BLOCK = {
@@ -114,6 +120,20 @@ def fetch(url):
         return r.read(), r.headers.get("Content-Type", ""), r.headers.get_content_charset() or "utf-8"
 
 
+INDEX_HEADER = "id\turl\tfetched\tsaved\n"
+
+
+def record(out, cited, fetched):
+    """Upsert the row of OUT's id in index.tsv next to it."""
+    index = Path(out).parent / "index.tsv"
+    sid = Path(out).stem
+    rows = []
+    if index.exists():
+        rows = [l for l in index.read_text(encoding="utf-8").splitlines()[1:] if l and l.split("\t", 1)[0] != sid]
+    rows.append("\t".join((sid, cited, fetched, datetime.date.today().isoformat())))
+    index.write_text(INDEX_HEADER + "\n".join(sorted(rows)) + "\n", encoding="utf-8")
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -148,6 +168,8 @@ def main():
         return 1
     with open(out, "w", encoding="utf-8") as f:
         f.write(text)
+    # The page the text comes from is the one to cite (see the docstring).
+    record(out, url, start)
     print(f"{out}: {len(text.splitlines())} lines")
     return 0
 
