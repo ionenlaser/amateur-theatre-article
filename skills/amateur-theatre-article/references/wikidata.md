@@ -9,8 +9,13 @@ format itself read wikibase-ingest `reference/ingest-file.md` (the "Top level",
 "Sources", "Values" and "Claims" sections; skip the Como parts); its schema is
 `wi schema ingest`.
 
-`wi` = `sh <wikibase-ingest skill dir>/scripts/wikibase-ingest`. `<skill>` = this
-skill's folder.
+`wi` = `sh <wikibase-ingest skill dir>/scripts/wikibase-ingest`; in the
+amateur-theatre-article repository use `uv run --project <repo> wikibase-ingest`
+(the pinned, editable version). `<skill>` = this skill's folder.
+
+Write the file through its compact spec: `<base>.spec.json` →
+`python3 <skill>/scripts/build_ingest.py <base>.spec.json` (format in the
+script's docstring). The skeleton below is what it produces.
 
 Don't write batches, batch URLs, `## Batches` sections or `000_*` files:
 `archive_refs.py` adds archive links to the ingest files later, and
@@ -136,7 +141,12 @@ production list), `prose` for running text, `inference` for an implied fact
 | Registered-seat address | `P6375` monolingual, as qualifier on `P159` | yes |
 | Official name | `P1448` `{"type": "monolingualtext", "text": "… e. V.", "lang": "de"}` | yes |
 | Legal form | `P1454` item, usually `Q9299236` registered association | yes |
+| Register entry | `P12012` external-id (the number) + `P10604` register type + `P2378` register court | yes |
+| Former official name | `P1448` with `P580`/`P582`; the current name then `"rank": "preferred"` | yes |
 | Umbrella association | `P463` item | yes |
+| Field of work | `P101` item, the specific form (puppetry, improv, Low German theatre …) | yes |
+| Home venue | `P115` item, the group's regular playing space, if it has an item | yes |
+| Short name | `P1813` (monolingual), the abbreviation the group uses itself ("gat", "TiK"); also as alias | yes |
 | Parent organisation | `P749` item (the club the group is a section of) | yes |
 | Member count | `P2124` quantity + `P585`; `P1480` `Q5727902` if vague | yes |
 | Dissolved | `P576` time or `somevalue` | yes |
@@ -181,6 +191,24 @@ only source is Wikidata is skipped.
 - **P1454 legal form**: when a source (imprint, register, official name) shows the
   group's own form. Not for a section of a larger club. e. V. and GbR: "Known QIDs". Other forms (gGmbH,
   foreign associations): `search_items` + `get_statements` first.
+- **P12012 register entry**: from an imprint or register notice ("VR 1234,
+  Amtsgericht X"). Value: the number only (`"1234"`); qualifiers `P10604`
+  `Q2515188` Vereinsregister and `P2378` the register court (search
+  "Amtsgericht X", confirm P31 local court). The format constraint allows only the
+  suffixes BHV, HB and FL: a number with another suffix (`292 SB`, a former
+  court's register) goes to the curator with `route_reason` saying so.
+- **P1448 former names**: a documented renaming ("heißt seit 1984 …") → the old
+  name as `P1448` with `P580` (founding or first use) and `P582` (renaming year),
+  plus a `term: alias` for it; the current `P1448` repeated with `"rank":
+  "preferred"` (and a reference, if it lacks one). Not for spelling variants.
+- **P101 field of work**: the form of theatre the group is defined by, beyond the
+  `Q455695` amateur theatre most items have: from a passage that names it ("Puppenbühne",
+  "Improtheater", "plattdeutsche Komödien", "Theaterpädagogik"). Values: "Known QIDs";
+  others via `search_items` + `get_statements`. Not for a single production in another genre.
+- **P115 home venue**: the named hall, theatre, castle or community centre the
+  group regularly plays in (P115 covers performing-arts organisations), only if
+  the venue has an item (`search_items` + `get_statements`); a school hall or
+  room without an item stays in the article's Venue section. Not a one-off guest venue.
 - **P463 / P749**: only an existing item: take it from "Known QIDs" below, otherwise
   `search_items` + `get_statements`; never create one. A member of a regional
   association is usually also in the BDAT through it: add only memberships a
@@ -217,7 +245,8 @@ only source is Wikidata is skipped.
   Low German site → `Q25433`; resolve other languages via `search_items`). An existing
   `P856` without `P407` → write the claim with the qualifier (it adds it).
 - **Social media**: from real profile links (site footer/header, an opened
-  profile), or from a search (`"<name>" <town> instagram`) when the profile
+  profile; a profile link from the site is quotable from the saved page's
+  "links on this page" section: `"x": "field"`, `"q": "<the URL line>"`), or from a search (`"<name>" <town> instagram`) when the profile
   matches the group on both counts, never guessed:
   - **name**: the profile's display name or handle is the group's name, an alias,
     or its obvious short form (`theater99_scvm` for Theater99 of the SCVM);
@@ -250,7 +279,16 @@ Use these directly, without a lookup.
 | `Q132555` | de jure | `P1013` on `P571` |
 | `Q712144` | de facto | `P1013` on `P571` |
 | `Q5727902` | circa | `P1480` on vague counts |
+| `Q2515188` | Vereinsregister | `P10604` on `P12012` |
+| `Q455695` | amateur theatre | `P101` (usually on the item already) |
+| `Q588750` | puppetry | `P101` |
+| `Q1140700` | improvisational theatre | `P101` |
+| `Q120868314` | Low German theatre | `P101` |
+| `Q910179` | theatre pedagogy | `P101` |
+| `Q2416110` | youth theatre (theatre for children and young people) | `P101` |
 | `Q41755623` | incorrect value | `P2241` on deprecated statements |
+| `Q1193907` | link rot | `P2241` on a deprecated `P856` whose domain is dead or for sale |
+| `Q2306073` | Soziokulturelles Zentrum | `P31` for a socio-cultural centre listed as a theatre troupe (switch, curator) |
 | `Q183` | Germany | `P17` |
 | `Q188` | German | `P407` on `P856` |
 | `Q48183` | German Wikipedia | `P143` |
@@ -345,6 +383,7 @@ direct, other edits to the curator unless the P159 rule above lets them go direc
 | Wrong property, right value | `"action": "switch_property"`, `new_property` (same data type only) |
 | Outdated value that was once right (old website, former name) | the new value as a claim with `"rank": "preferred"`; the old one stays normal |
 | Wrong rank | the claim repeated with the right `rank` |
+| Website dead or domain for sale | the `P856` claim repeated with `"rank": "deprecated"`, qualifier `P2241` `Q1193907`, quoting the sale/parking page; curator. Not a sign of dissolution |
 | Value never correct | the claim repeated with `"rank": "deprecated"` and qualifier `P2241` `Q41755623` (or another reason, via `search_items`) |
 
 A wrong value backed by a reliable reference: don't change it; report it as a

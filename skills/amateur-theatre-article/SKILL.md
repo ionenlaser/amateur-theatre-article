@@ -52,6 +52,13 @@ item gets, this skill does. `wi` = `sh <wikibase-ingest skill dir>/scripts/wikib
 - Where a rule gives a default, apply it and move on. Put open doubts in the
   report; don't keep weighing them.
 - Never invent facts, dates, titles, QIDs or PIDs.
+- The research shows the item is not quite an amateur group (a professional
+  ensemble that runs amateur groups, a venue, a festival)? Write the article about
+  what the sources describe, say it plainly in the lead, put a "Scope" line first
+  under "Data conflicts" in the report, and propose a corrected description in
+  Step 5. Stop only for the cases in Step 1. Members of the Landeszentrum Freies
+  Theater Sachsen-Anhalt (LanZe) and similar "freie Theater" associations are
+  often professional independent companies: check the scope early.
 
 **Ledger**: keep it terse, one line per source, plus one line per problem:
 
@@ -64,6 +71,8 @@ PROBLEM conflict | founding 1951 (chronik) vs 1950 (press1)
 PROBLEM error    | https://…/archiv 404
 PROBLEM weak     | venue only on own site
 PROBLEM lead     | Festschrift 2001, print only
+PROBLEM scope    | professional one-person company, not an amateur group (own site: "professionelle Künstler")
+PROBLEM status   | undated farewell notice on the site; performances still documented 2019
 PROBLEM unread   | press2 paywalled; cited for the 2015 premiere from the teaser
 ```
 
@@ -91,7 +100,16 @@ also records each saved page's URL in `sources/<base>/index.tsv`
    organisation), social media
    (P2013 Facebook, P2003 Instagram, P2002 X, P2397/P11245 YouTube, P4033
    Mastodon), and Wikipedia sitelink titles.
-5. ⛔ P31 is clearly not a theatre group (a person, a place) → stop and ask
+5. Look for a duplicate item: `python3 <skill>/scripts/dup_check.py <QID>`
+   (several QIDs at once for a batch). A `LIKELY DUPLICATE` (another
+   theatre-like item with the same name that holds the Wikipedia sitelink the
+   row item lacks) → keep writing for the row QID, give the article's
+   sitelink from the other item, and propose the merge into the older item in
+   the qs-report and the report's "Data conflicts". Don't add a sitelink that
+   another item holds. A row item without a duplicate whose Wikipedia article
+   exists but isn't linked → `{"term": "sitelink", "site": "dewiki", "v":
+   "<title>"}` in the spec.
+6. ⛔ P31 is clearly not a theatre group (a person, a place) → stop and ask
    the user.
    ⛔ MCP unavailable or the item can't be read → say so and stop. Never
    fabricate item contents.
@@ -103,9 +121,31 @@ qualifiers or references; `search_items` when given a name instead of a QID;
 ## Step 2 — Research
 
 Hand this whole step to one general-purpose subagent with `model: sonnet`.
-Give it the Step 1 notes (name, town, P856, sitelink titles) and this
-section; it returns only the ledger lines, so fetched pages stay out of the
-main conversation. No subagent tool available → do this step inline. Before
+Give it the Step 1 notes (name, town, P856, P159, P463, sitelink titles, and
+anything on the item that looks wrong, e.g. a seat in the big city next door),
+the absolute paths (`<skill>`, output folder, `<base>`) and this section; it
+returns only the ledger lines, so fetched pages stay out of the main
+conversation. Tell it to append each ledger line with `echo … >> ledger.txt`
+right after saving that source: a subagent that keeps the ledger in its head
+loses it when it is cut off, and the next run has to re-read every saved text.
+While it researches, the main conversation can start Step 1 of the next group.
+
+Prompt for the subagent (fill in the `<…>`):
+
+```text
+You are doing Step 2 (Research) of the amateur-theatre-article skill. Read
+<skill>/SKILL.md, sections "Working rules", "Ledger" and "Step 2 — Research",
+and follow them. Research inline; don't spawn agents. Today is <date>.
+Group: <name> (<QID>), <town>, <state>. Website <P856>. Item notes: <P159, P463,
+aliases, sitelinks, anything that looks wrong>.
+<base> = <base>; output folder = <folder>. Save each source with
+  python3 <skill>/scripts/save_source.py <url> <folder>/sources/<base>/<id>.txt
+The <id> is the SRC id: the same string in the file name and the ledger line.
+Append each ledger line to <folder>/sources/<base>/ledger.txt with echo >>
+right after saving that source.
+Return only the ledger lines, plus at most 2 lines of feedback on these
+instructions if something was unclear or wasteful.
+``` No subagent tool available → do this step inline. Before
 starting, look for `sources/<base>/ledger.txt` and `index.tsv`: if an earlier
 run left them, give them to the subagent, which continues from there.
 
@@ -116,8 +156,10 @@ in the ledger with its URL, title and site.
 `python3 <skill>/scripts/save_source.py <url> <output folder>/sources/<base>/<id>.txt`
 (Wikipedia: the article URL). Step 5 copies its quotes from these files, so a
 fact counts as verifiable only if its words are in the saved text. Failure
-(script-rendered page, paywall, block, print only) → note `no text: <reason>`
-on the `SRC` line; don't retry.
+(script-rendered page, paywall, block, print only, a 404 for a URL seen only in
+search results) → note `no text: <reason>` on the `SRC` line; don't retry. An
+expired certificate is handled by the script (it retries over http and names
+the URL to cite). A saved page that is mostly navigation: mark it `text (thin)`.
 
 | Find | Details |
 |---|---|
@@ -125,32 +167,55 @@ on the `SRC` line; don't retry.
 | Kind of theatre | language/dialect (Low German, Bavarian …), genre (comedy, open-air, improv, puppetry, youth, senior) |
 | Repertoire | **every** production: year, title, author. Not a selection |
 | Venue | named playing space |
-| Organisation | legal form (e. V., or a section of a larger club), registered address, umbrella associations, parent organisation: for Wikidata (Step 5), shown by the infobox. Festivals, cooperations, other activities: for the article. Not website operators, imprint names or board members |
+| Organisation | legal form (e. V., or a section of a larger club), registered address, register entry (`VR 1234`, register court), umbrella associations, parent organisation: for Wikidata (Step 5), shown by the infobox. Festivals, cooperations, other activities: for the article. Not website operators, imprint names or board members |
+| Names | former names with the year of each renaming, abbreviations the group itself uses |
 | Members | **every dated** member count with its year; split counts (adults + youth). The number of founders or founding members ("12 Gründungsmitglieder") is a member count dated to the founding |
 | Status | explicit dissolution evidence (register notice, press, own announcement, association list) |
 | Awards | exact name, year, awarding body, production, category/rank. Nominations are not awards |
-| Websites, social media | every official site; profile links from the site's footer or header. A platform without a linked profile: one search `"<name>" <town> <platform>` (Instagram, Facebook, YouTube); a profile it finds counts if it matches name and place (`references/wikidata.md`, "Social media"), logged with `(search: …)` |
+| Websites, social media | every official site; profile links from the site's footer or header. A platform without a linked profile (also for professional companies): one search `"<name>" <town> <platform>` (Instagram, Facebook, YouTube); a profile it finds counts if it matches name and place (`references/wikidata.md`, "Social media"), logged with `(search: …)` |
 
 Order, with each batch sent in parallel:
 
-1. **Seeds**: official homepage plus its subpages `Chronik`, `Archiv`,
+1. **Seeds**: official homepage (each saved HTML page ends with a "links on
+   this page" section: take subpage URLs and social profile links from it,
+   don't guess them; on a list page whose titles are links, the titles are
+   there in page order; P856 dead or not resolving: search for the
+   group's current site first, often the same name on another domain such as
+   `.de` instead of `.com`; a frameset page has no text: save its frame pages,
+   e.g. `home.html`), regional directories that link it (Saxony-Anhalt: the
+   group's THEATRIS profile on theatris-lsa.de and the LanZe touring catalogue
+   theatergastspiele-lsa.de give site, social links, address and scope) plus its subpages `Chronik`, `Archiv`,
    `Rückblick`, `Bisherige Stücke`, `Unsere Stücke`, `Aufführungen`,
+   `Spieler`/`Ensemble`/biography pages (for one-person and family companies
+   they often hold the founding year),
    `Historie`, `Über uns`, `Verein`, `Impressum` (whichever exist), and each
    Wikipedia sitelink article.
 2. **Searches**: `"<name>"`, `"<name>" Theater <town>`, `"<name>" gegründet`,
    `"<name>" Premiere`, `"<name>" Preis OR Auszeichnung`, `"<name>"
    Mitglieder`, `"<name>" Jubiläum`. Then follow promising results: local and
    regional press (reviews, anniversary reports), city or regional wikis,
-   municipal culture pages, umbrella-association member pages, festival
+   municipal culture pages, umbrella-association member pages (fetch the
+   association's member list or the group's page on it directly, e.g.
+   `vhat.info/<town>`, rather than searching for the membership), festival
    programmes, awarding bodies' winners lists, Festschrift PDFs.
 3. **Wayback Machine**: use it only when the website no longer works, or
    when the live site has no archive of past productions. Then list
    snapshots with the CDX API instead of the Wayback calendar:
    `https://web.archive.org/cdx/search/cdx?url=<domain>/*&output=json&fl=timestamp,original&filter=statuscode:200&collapse=urlkey&limit=200`,
    and fetch at most 2 snapshots of history or production pages
-   (`https://web.archive.org/web/<timestamp>/<original>`). Fill remaining
+   (`https://web.archive.org/web/<timestamp>/<original>`). CDX unreachable →
+   `https://web.archive.org/web/<year>/<url>` redirects to the nearest
+   snapshot; cite the timestamped URL it lands on. Fill remaining
    repertoire gaps from Wikipedia, press, association and festival pages, and
    social media.
+
+**Scope stop**: when the seeds and two independent sources show that the
+item isn't a theatre group at all (a professional theatre company *is* a
+theatre group: research it fully) (a socio-cultural centre, a one-person
+teaching practice, a venue), skip the repertoire and member searches. Collect
+only what identifies it: full name and former names, legal form and register,
+founding, seat, activities (the theatre part in detail), website status,
+social media. Log `PROBLEM scope` and stop.
 
 Scale the depth to the group: a long-running stage with press coverage gets
 many more follow-ups than a village group with only a homepage. **Stop
@@ -169,6 +234,9 @@ Source rules:
   the facts visible in the search result, the teaser or a citing page. Log it
   as `PROBLEM unread` so the report flags it.
 - A dead website or a gap in productions is not evidence of dissolution.
+- A PDF in several columns (event calendars, club magazines) is saved with
+  neighbouring columns interleaved: use a date or title from it only when they
+  sit together on one line, and quote only single-column runs of text.
 - Log contradictions, failed pages and own-site-only claims as `PROBLEM` lines.
 
 **No source besides the Wikidata item** → write a Wikidata-only stub (see
@@ -189,10 +257,15 @@ Read `references/article-format.md`, then write `<base>.wiki` from the ledger:
    prose; Organisation only holds what the infobox can't show (see the format
    reference).
 4. Links: generic topics → `[[wikipedia:Title|text]]`, amateur-theatre topics
-   → local `[[Title]]`. Check all `wikipedia:` targets in **one** batched API
-   call; drop or replace any that are missing.
+   → local `[[Title]]`. Check all `wikipedia:` targets in **one** call:
+   `python3 <skill>/scripts/wp_check.py links "Title 1" "Title 2" …` (prints
+   OK / REDIRECT / DISAMBIG / MISSING per title); drop or replace any that are
+   missing or disambiguations. A venue, partner or parent that is itself a row in
+   `theaterlist.csv` (e.g. a Theaterhaus that also hosts the group) gets a local
+   link with that row's label, and its QID is the value for `P115`/`P749`/`P463`.
 5. Refs: basic format, all definitions in the `<references>` block, Wikipedia
-   cited by `oldid` (revids fetched in one batched call per language).
+   cited by `oldid`: `python3 <skill>/scripts/wp_check.py revids de "Title" …`
+   prints the permalinks.
 
 ## Step 4 — Self-check and feedback report
 
@@ -224,8 +297,13 @@ texts and the Step 1 `get_statements` result; no new research, except:
    ones, and existing ones that lack a real reference.
 2. For each, take the article's ref for that fact as the claim's source, and
    copy the passage from the saved text (`grep -n`) as its `quote`.
-3. Write `<base>.ingest.json`, with ids in ASCII (`<key>`, see the reference
-   file). Aliases, ranks and corrections of clear errors (`switch_value`,
+3. Write `<base>.spec.json`, the compact form described in
+   `<skill>/scripts/build_ingest.py`, and expand it with
+   `python3 <skill>/scripts/build_ingest.py <base>.spec.json` into
+   `<base>.ingest.json` (snaks, `properties`, ASCII ids and claim ids are
+   derived). Fix a claim in the spec and rebuild; never hand-edit the ingest
+   file before `verify --write`. With `--run` it also runs step 4 (verify, verify
+   --write, triage, check) and lists each claim's route. Aliases, ranks and corrections of clear errors (`switch_value`,
    deprecation, wrong descriptions) are claims in it too ("Edits of what the
    item has"). Never remove statements.
 4. Run `wi verify` (fix the quotes it can't find), then `verify --write`,

@@ -1,6 +1,6 @@
 {
   "structural": ["P31", "P17", "P1027", "P1001", "P361", "P138", "P2257", "P856", "P2013", "P2003", "P2002", "P2397", "P11245", "P4033"],
-  "direct": ["P571", "P159", "P1448", "P1454", "P463", "P749", "P2124", "P166", "P2121"],
+  "direct": ["P571", "P159", "P1448", "P1454", "P463", "P749", "P2124", "P166", "P2121", "P12012", "P101", "P115", "P1813"],
   "hedge": "\\b(wohl|vermutlich|wahrscheinlich|angeblich|vielleicht|möglicherweise|soll|sollen|probably|possibly|presumably|reportedly|allegedly)\\b",
   "direct_edits": ["alias", "switch_value:P159"]
 }
