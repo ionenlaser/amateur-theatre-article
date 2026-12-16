@@ -224,10 +224,19 @@ only source is Wikidata is skipped.
   Vague counts ("about 80", "rund 50", "über 100") → the number plus `P1480`
   `Q5727902`; the vague word stays in the quote. Plain integers
   (`{"type": "quantity", "amount": "117"}`, no unit).
-- **P576 dissolved**: only with an explicit source (register notice, press, own
-  announcement, association list). Year precision if that's all; `somevalue` if
-  undated. Never from inactivity or missing information; mention suspected
-  inactivity in the report instead. The policy sends it to the curator.
+- **P576 dissolved**: set it whenever a source says the group has ended:
+  register notice (Löschung, Auflösung, Liquidation), press, association list,
+  or the group's own words, such as a farewell or closing message on its
+  website or social media ("Wir verabschieden uns", "Der letzte Vorhang ist
+  gefallen", "Der Verein wurde aufgelöst", "stellt den Spielbetrieb ein").
+  Quote that sentence. Date: the date the passage names; otherwise the
+  date of the message or post (year precision if that's all, with the date
+  mentioned in the report); `somevalue` if neither is known. A planned end
+  ("wird sich zum Jahresende auflösen") counts once that date has passed. A
+  pause ("Pause", "vorerst keine Aufführungen", "suchen Nachwuchs") is not
+  dissolution. Never from inactivity or missing information (dead website, no
+  recent productions); mention suspected inactivity in the report instead. The
+  policy sends it to the curator (or the curator game).
 - **P166 awards**: one claim per award and year, always with `P585`. Value =
   the specific prize item, found with `search_items` (native and English name) and
   confirmed with `get_statements` (P31 award/prize, matching conferring body).

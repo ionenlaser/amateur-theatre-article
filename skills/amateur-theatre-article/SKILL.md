@@ -170,7 +170,7 @@ the URL to cite). A saved page that is mostly navigation: mark it `text (thin)`.
 | Organisation | legal form (e. V., or a section of a larger club), registered address, register entry (`VR 1234`, register court), umbrella associations, parent organisation: for Wikidata (Step 5), shown by the infobox. Festivals, cooperations, other activities: for the article. Not website operators, imprint names or board members |
 | Names | former names with the year of each renaming, abbreviations the group itself uses |
 | Members | **every dated** member count with its year; split counts (adults + youth). The number of founders or founding members ("12 Gründungsmitglieder") is a member count dated to the founding |
-| Status | explicit dissolution evidence (register notice, press, own announcement, association list) |
+| Status | any statement that the group has ended: register notice (Löschung, Auflösung), press, association list, or the group's own words: a farewell or closing message on its website or social media (*Wir verabschieden uns*, *Der letzte Vorhang ist gefallen*, *Der Verein wurde aufgelöst*, *stellt den Spielbetrieb ein*). Save that page and note the date it gives, or the date of the post |
 | Awards | exact name, year, awarding body, production, category/rank. Nominations are not awards |
 | Websites, social media | every official site; profile links from the site's footer or header. A platform without a linked profile (also for professional companies): one search `"<name>" <town> <platform>` (Instagram, Facebook, YouTube); a profile it finds counts if it matches name and place (`references/wikidata.md`, "Social media"), logged with `(search: …)` |
 
@@ -233,7 +233,8 @@ Source rules:
   blocked, print only): cite it with the title, paper and date you know, for
   the facts visible in the search result, the teaser or a citing page. Log it
   as `PROBLEM unread` so the report flags it.
-- A dead website or a gap in productions is not evidence of dissolution.
+- A dead website or a gap in productions is not evidence of dissolution; a
+  statement that the group has ended is, wherever it appears (`P576`, Step 5).
 - A PDF in several columns (event calendars, club magazines) is saved with
   neighbouring columns interleaved: use a date or title from it only when they
   sit together on one line, and quote only single-column runs of text.
