@@ -17,7 +17,7 @@ direct or a curator batch. See [SKILL.md](skills/amateur-theatre-article/SKILL.m
 | `skills/amateur-theatre-article/scripts/save_source.py` | Saves a cited page as plain text, for the passage check |
 | `theaterlist.csv` | List of theatre groups on Wikidata (not part of the skill) |
 | `articles/` | Generated articles (`.wiki`), ready to paste into the wiki, with their feedback reports (`.report.md`), ingest files (`.ingest.json`), saved source texts (`sources/`) and reports (`.qs-report.md`); after `build_batches.py` the merged `000_all.ingest.json`, its `batches/` and the folder-wide `000_all.*` files. Folders up to `articles10/` hold hand-written `.qs` batches from before the pipeline |
-| `build_batches.py` | Post-processing: merges the ingest files and writes the batches with wikibase-ingest (older folders: batch URLs and `000_all.*` files) |
+| `build_batches.py` | Post-processing: merges the ingest files and writes the batches with wikibase-ingest (older folders: `000_all.*` files) |
 | `archive_refs.py` | Post-processing: adds Internet Archive snapshots to references and QuickStatements batches |
 | `upload_articles.py` | Uploads the articles to the wiki |
 
@@ -59,7 +59,7 @@ under **Settings → Capabilities → Upload skill**:
 After generating articles, run `archive_refs.py` to snapshot every cited web page
 in the [Internet Archive](https://web.archive.org/) and add the snapshot links to
 the articles and QuickStatements batches, then `build_batches.py` to build the
-batch URLs. Both are separate steps, not part of the skill. `archive_refs.py`
+batches. Both are separate steps, not part of the skill. `archive_refs.py`
 needs only Python 3 (standard library); `build_batches.py` runs with `uv run`
 (it calls wikibase-ingest). Archiving needs archive.org S3 keys
 (https://archive.org/account/s3.php):
@@ -98,10 +98,18 @@ checkout in `../wikibase-ingest`, see `pyproject.toml`), so run it with `uv run`
 
 1. merges every `<base>.ingest.json` of the folder into `000_all.ingest.json`;
 2. runs `check`, `preflight --write` (live checks; statements already on the
-   item become skips) and `next --urls`, which writes `batches/direct_NNN.qs`,
-   `batches/curator_NNN.qs` with a review sheet `curator_NNN.md`, and their
-   [QuickStatements 3.0](https://qs-dev.toolforge.org/) links (`.qs.url`);
-3. rebuilds `000_all.qs-report.md` from the group reports.
+   item become skips) and `next`, which writes `batches/direct_NNN.qs`
+   and `batches/curator_NNN.qs` with a review sheet `curator_NNN.md`; upload a
+   `.qs` file in [QuickStatements 3.0](https://qs-dev.toolforge.org/) (New batch,
+   file upload). No batch URLs: a long batch would need several of them;
+3. moves the curator queue's added statements into a Yes/No Como game,
+   `como/claims_curator.json` (`--no-curator-game` keeps them in the curator
+   batch; `--curator-game NAME` renames the game). Upload it to Como without
+   submitting it for review, play it, then
+   `wikibase-ingest como-sync 000_all.ingest.json <game URL>` and rerun
+   `build_batches.py`: confirmed claims go into the next direct batch. Edits,
+   descriptions, aliases, P159 switches and award items stay in the curator batch;
+4. rebuilds `000_all.qs-report.md` from the group reports.
 
 Aliases, ranks and corrections (`switch_value`, descriptions) are claims in the
 ingest files. The routing policy (`references/policy.json`) lets aliases and a

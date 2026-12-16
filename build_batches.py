@@ -5,18 +5,21 @@ Run this after archive_refs.py, or after changing an ingest or .qs file by hand.
 Folders with ingest files (<base>.ingest.json, the wikibase-ingest format):
   - merges them into 000_all.ingest.json (its state file, 000_all.ingest.state.json,
     keeps what was already uploaded, so a rerun only adds new batches),
-  - runs `wikibase-ingest check`, `preflight --write` and `next --urls`, which write
-    batches/direct_NNN.qs and batches/curator_NNN.qs (with review sheets) and their
-    .qs.url files. Aliases, ranks and corrections are claims in the ingest files.
+  - runs `wikibase-ingest check`, `preflight --write` and `next`, which
+    write batches/direct_NNN.qs and batches/curator_NNN.qs (with review sheets).
+    Aliases, ranks and corrections are claims in the ingest files.
+    Upload a .qs file in QuickStatements 3 (New batch, file upload); no batch URLs
+    are written (long batches got split into several URLs).
 
 Older folders with hand-written batches (<base>.qs, .award-items.qs, .pending.qs):
 rewrites the "## Batches" section of each <base>.qs-report.md and rebuilds
-000_all.qs(.url), 000_all.award-items.qs(.url) and 000_all.pending.qs.
+000_all.qs, 000_all.award-items.qs and 000_all.pending.qs.
 
 Both: rebuilds 000_all.qs-report.md from the group reports.
 
---curator-game NAME: the curator queue as a Como game. Added statements routed
-to the curator go to the game NAME instead of a curator batch; `como` writes
+Curator game (on by default): the curator queue as a Como game. Added statements
+routed to the curator go to the Como game "curator" (or --curator-game
+NAME) instead of a curator batch; --no-curator-game turns it off. `como` writes
 como/claims_<NAME>.json (Yes/No, one logged-in answer decides). Upload it to
 Como without submitting the game for review (only you can play it), answer it,
 then `wikibase-ingest como-sync 000_all.ingest.json <game URL>` and run this
@@ -39,10 +42,8 @@ import shlex
 import shutil
 import subprocess
 import sys
-import urllib.parse
 from pathlib import Path
 
-QS_BASE_URL = "https://qs-dev.toolforge.org/batch/new?v1="
 QS_SUFFIXES = (".award-items.qs", ".pending.qs", ".qs")
 MERGED = "000_all.ingest.json"
 KEEP = {"000_all.tasks.md", MERGED, "000_all.ingest.state.json"}
@@ -68,10 +69,6 @@ def group_files(folder, suffix):
 
 def commands(path):
     return [l for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
-
-
-def batch_url(lines):
-    return QS_BASE_URL + urllib.parse.quote("\n".join(lines), safe="")
 
 
 def placeholders(lines):
@@ -128,11 +125,7 @@ def update_report(folder, base):
 def write_batch(folder, name, files):
     cmds = [l for p in files for l in commands(p)]
     (folder / name).write_text("\n".join(cmds) + "\n", encoding="utf-8")
-    url = batch_url(cmds)
-    (folder / (name + ".url")).write_text(
-        f"[InternetShortcut]\nURL={url}\n", encoding="utf-8"
-    )
-    return len(cmds), url
+    return len(cmds)
 
 
 def find_cli():
@@ -177,7 +170,7 @@ def build_ingest(folder, cli, curator_game=None):
     print(f"  merging {len(ingests)} ingest files into {merged.name}")
     if run_cli(cli, "merge", merged, *ingests, "--force", "--project", f"Amateur Theatre Wiki: {folder.name}"):
         return [f"- `{MERGED}`: merge failed, see the output of build_batches.py"]
-    steps = [("check",), ("preflight", "--write"), ("next", "--urls")]
+    steps = [("check",), ("preflight", "--write"), ("next",)]
     if curator_game:
         steps[1:1] = [("triage", "--curator-game", curator_game, "--write")]
         steps.append(("como",))
@@ -185,13 +178,15 @@ def build_ingest(folder, cli, curator_game=None):
         print(f"  {step[0]}")
         if run_cli(cli, step[0], merged, *step[1:]):
             return [f"- `{MERGED}`: `{step[0]}` failed, see the output of build_batches.py"]
+    for stale in (folder / "batches").glob("*.qs.url"):
+        stale.unlink()
     out = []
     batches = sorted((folder / "batches").glob("*.qs"))
     for b in batches:
         n = len(commands(b))
         sheet = b.with_suffix(".md")
         review = f", review sheet `batches/{sheet.name}`" if sheet.exists() else ""
-        out.append(f"- `batches/{b.name}`: {n} commands{review}; open `batches/{b.name}.url`")
+        out.append(f"- `batches/{b.name}`: {n} commands{review}")
     for game in sorted((folder / "como").glob("claims_*.json")) if curator_game else []:
         out.append(
             f"- Como game file `como/{game.name}`: upload it unlisted, play it, then "
@@ -232,17 +227,13 @@ def rebuild_batches(folder, cli=None, curator_game=None):
     if has_ingest:
         out += build_ingest(folder, cli or find_cli(), curator_game)
     if main:
-        n, url = write_batch(folder, "000_all.qs", main)
-        out.append(
-            f"- Main batch: `000_all.qs`, {n} commands from {len(main)} groups; "
-            "open `000_all.qs.url`"
-        )
-        print(f"  {folder / '000_all.qs'}: {n} commands, URL {len(url)} characters")
+        n = write_batch(folder, "000_all.qs", main)
+        out.append(f"- Main batch: `000_all.qs`, {n} commands from {len(main)} groups")
+        print(f"  {folder / '000_all.qs'}: {n} commands")
     if awards:
-        n, url = write_batch(folder, "000_all.award-items.qs", awards)
+        n = write_batch(folder, "000_all.award-items.qs", awards)
         out.append(
-            f"- Award items: `000_all.award-items.qs`, {n} commands from {len(awards)} groups; "
-            "open `000_all.award-items.qs.url`"
+            f"- Award items: `000_all.award-items.qs`, {n} commands from {len(awards)} groups"
         )
     if pending:
         cmds = [l for p in pending for l in commands(p)]
@@ -269,17 +260,27 @@ def main():
         default=["articles"],
         help="folders, or files whose folder is rebuilt",
     )
-    parser.add_argument(
+    game = parser.add_mutually_exclusive_group()
+    game.add_argument(
         "--curator-game",
         metavar="NAME",
-        help="play the curator queue's added statements as this Como game (see above)",
+        help="name of the Como game for the curator queue's added statements "
+        "(default: curator; the game slug adds the folder)",
+    )
+    game.add_argument(
+        "--no-curator-game",
+        action="store_true",
+        help="write all curator claims to curator batches, no Como game",
     )
     args = parser.parse_args()
     for folder in sorted(
         {p if p.is_dir() else p.parent for p in map(Path, args.paths)}
     ):
         print(folder)
-        rebuild_batches(folder, curator_game=args.curator_game)
+        name = None if args.no_curator_game else (
+            args.curator_game or "curator"
+        )
+        rebuild_batches(folder, curator_game=name)
 
 
 if __name__ == "__main__":

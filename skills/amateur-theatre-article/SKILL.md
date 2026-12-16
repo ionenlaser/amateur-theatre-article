@@ -331,12 +331,12 @@ In the final message:
    that. Upload order: the direct batches, then the curator batches after
    reading their review sheets (`batches/curator_NNN.md`). After
    each upload: `wi resolve 000_all.ingest.json <report.csv>`, which writes the
-   claims that waited for new award items. Alternative to reading the sheets:
-   `uv run build_batches.py --curator-game curator <folder>` puts the curator's
-   added statements into `como/claims_curator.json`, a Yes/No Como game the user
-   uploads unlisted and plays alone; `wi como-sync 000_all.ingest.json <game URL>`
-   and a rerun put the confirmed ones into the next direct batch. Edits, aliases,
-   P159 switches and award items stay on the sheets.
+   claims that waited for new award items. By default `build_batches.py` also
+   puts the curator's added statements into `como/claims_curator.json`, a Yes/No
+   Como game the user uploads unlisted and plays alone (`--no-curator-game` turns
+   this off); `wi como-sync 000_all.ingest.json <game URL>` and a rerun put the
+   confirmed ones into the next direct batch. Edits, descriptions, aliases, P159
+   switches, award items and claims naming them stay on the sheets.
 4. List facts outside the default property set (e.g. P973) and ask
    whether to add them to the default set.
 
